@@ -1,5 +1,5 @@
-import { OnsetDetector } from './core/onset.js';
-import { TempoTracker, MIN_BPM, MAX_BPM } from './core/tempo.js';
+import { Ear } from './core/ear.js';
+import { MIN_BPM, MAX_BPM } from './core/tempo.js';
 import { Guide, measureDelay } from './core/guide.js';
 
 const $ = (id) => document.getElementById(id);
@@ -24,13 +24,13 @@ let state = 'idle'; // idle | starting | listening | paused
 let problem = '';   // testo dell'ultimo errore, mostrato da fermo
 let ctx = null;
 let mic = null;     // { stream, source, capture, label }
-let detector = null;
+let ear = null;     // colpi e tempo; nuovo a ogni apertura del microfono
+let lastSound = 0;  // ultimo istante con un segnale, anche minimo
 let clickSound = null;
 let wakeLock = null;
 let guide = null;
 let calibration = null; // { clicks, hits, start }
 let scheduled = [];     // click in attesa: { source, at }
-const tracker = new TempoTracker();
 
 const delay = () => settings.delay / 1000;
 
@@ -70,8 +70,8 @@ async function openMic() {
   const capture = new AudioWorkletNode(ctx, 'capture');
   capture.port.onmessage = ({ data }) => listen(data);
   source.connect(capture).connect(ctx.destination); // uscita muta: serve solo a tenerlo in funzione
-  detector = new OnsetDetector(ctx.sampleRate, settings.sensitivity);
-  tracker.reset();
+  ear = new Ear(ctx.sampleRate, settings.sensitivity);
+  lastSound = ctx.currentTime;
   mic = { stream, source, capture, label: track.label || 'Microfono attivo' };
   showInputs(inputs);
 }
@@ -150,7 +150,6 @@ function stop() {
   stopGuide();
   endCalibration('');
   closeMic();
-  tracker.reset();
   ctx.suspend();
   wakeLock?.release();
   wakeLock = null;
@@ -189,10 +188,13 @@ navigator.mediaDevices?.addEventListener('devicechange', async () => {
 
 function listen({ samples, time }) {
   if (state !== 'listening') return;
-  for (const t of detector.process(samples, time)) {
+  if (samples.some((s) => Math.abs(s) > 1e-5)) lastSound = time;
+  const hits = ear.process(samples, time);
+  if (guide) guide.tracker = ear.tracker;
+  for (const { t, beat } of hits) {
     if (calibration) {
       calibration.hits.push(t);
-    } else if (tracker.hit(t) && guide?.hit(t)) {
+    } else if (beat && guide?.hit(t)) {
       // Chi suona è andato altrove: via i click già in coda, si riparte dal suo tempo.
       cancelClicks();
       guide.align(ctx.currentTime + delay() + 0.1);
@@ -225,7 +227,7 @@ setInterval(() => {
 
 function startGuide() {
   guide = new Guide({
-    tracker,
+    tracker: ear.tracker,
     goal: settings.goal,
     step: settings.step,
     every: settings.every,
@@ -303,13 +305,14 @@ let cue = 'none';
 
 // Il numero cambia solo quando la misura si è spostata davvero: niente sfarfallio fra due interi.
 function displayBpm() {
+  const { tracker } = ear;
   if (shownBpm === null || Math.abs(tracker.bpm - shownBpm) > 0.7) shownBpm = Math.round(tracker.bpm);
   return shownBpm;
 }
 
 function currentCue() {
-  if (!guide || !tracker.locked) return 'none';
-  const gap = guide.bpm - tracker.bpm;
+  if (!guide || !ear.tracker.locked) return 'none';
+  const gap = guide.bpm - ear.tracker.bpm;
   const limit = cue === 'up' || cue === 'down' ? 1 : 2; // si entra a 2 BPM, si esce a 1
   if (gap > limit) return 'up';
   if (gap < -limit) return 'down';
@@ -324,10 +327,17 @@ function view() {
   if (state === 'starting') return { number: '– –', message: 'Accendo il microfono', hint: '' };
   if (state === 'paused') return { number: 'Riprendi', message: 'Ascolto interrotto', hint: 'Tocca per ricominciare.' };
 
+  const { tracker } = ear;
   const silence = tracker.locked ? (ctx.currentTime - tracker.lastBeat.t) / tracker.period : Infinity;
   if (silence > 9 && !guide) {
     shownBpm = null;
-    return { number: '– –', message: 'Suona', hint: 'Mi bastano 4 colpi.' };
+    if (ctx.currentTime - lastSound > 3) {
+      return { number: '– –', message: 'Il microfono è muto', hint: 'Spegnilo e riaccendilo, o scegli un altro ingresso nelle impostazioni.' };
+    }
+    if (ctx.currentTime - ear.lastOnset < 3) {
+      return { number: '– –', message: 'Ti sento', hint: 'Continua con colpi regolari: ne servono 4 di fila.' };
+    }
+    return { number: '– –', message: 'Suona', hint: 'Mi bastano 4 colpi regolari, sulla cassa o con le mani.' };
   }
   const number = tracker.locked ? displayBpm() : '– –';
   const stale = silence > 5;
@@ -348,6 +358,7 @@ function view() {
 function currentStep() {
   if (state !== 'listening') return null;
   const now = ctx.currentTime;
+  const { tracker } = ear;
   if (guide) {
     for (let i = guide.beats.length - 1; i >= 0; i--) {
       if (guide.beats[i] <= now) return guide.count - guide.beats.length + i;
@@ -381,7 +392,7 @@ function draw() {
 
   const active = state === 'listening';
   $('mic').setAttribute('aria-pressed', active);
-  $('level').style.setProperty('--level', active ? Math.min(1, Math.sqrt(detector.level * 2)) : 0);
+  $('level').style.setProperty('--level', active ? Math.min(1, Math.sqrt(ear.level * 2)) : 0);
   set('status', active ? mic.label + (wakeLock ? '' : ' · lo schermo può spegnersi') : 'Microfono spento');
 }
 
@@ -391,7 +402,7 @@ $('stage').addEventListener('click', () => {
   if (state === 'idle' || state === 'paused') start();
   else if (state !== 'listening') return;
   else if (guide) stopGuide();
-  else if (tracker.locked && ctx.currentTime - tracker.lastBeat.t < 5 * tracker.period) startGuide();
+  else if (ear.tracker.locked && ctx.currentTime - ear.tracker.lastBeat.t < 5 * ear.tracker.period) startGuide();
 });
 
 $('mic').addEventListener('click', () => {
@@ -462,7 +473,7 @@ for (const id of ['step', 'every', 'delay', 'sensitivity']) {
   $(id).addEventListener('input', () => {
     settings[id] = Number($(id).value);
     if (guide && (id === 'step' || id === 'every')) guide[id] = settings[id];
-    if (id === 'sensitivity') detector?.setSensitivity(settings.sensitivity);
+    if (id === 'sensitivity') ear?.setSensitivity(settings.sensitivity);
     save();
     showSettings();
   });
@@ -478,4 +489,11 @@ $('calibrate').addEventListener('click', calibrate);
 
 showSettings();
 draw();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  // Versione nuova appena installata: si ricarica, ma mai durante l'ascolto. Alla prima visita non serve.
+  const updating = navigator.serviceWorker.controller !== null;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (updating && state === 'idle') location.reload();
+  });
+  navigator.serviceWorker.register('sw.js');
+}

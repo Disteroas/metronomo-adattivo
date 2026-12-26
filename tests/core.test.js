@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { OnsetDetector } from '../core/onset.js';
 import { TempoTracker, foldPeriod } from '../core/tempo.js';
 import { Guide, measureDelay } from '../core/guide.js';
-import { march, render, rng, gauss } from './synth.js';
+import { Ear, DRUM } from '../core/ear.js';
+import { march, render, claps, rng, gauss } from './synth.js';
 
-function detect(samples, sr = 48000, sensitivity) {
-  const detector = new OnsetDetector(sr, sensitivity);
+function detect(samples, sr = 48000, sensitivity = 5) {
+  const detector = new OnsetDetector(sr, sensitivity, DRUM);
   const found = [];
   for (let i = 0; i < samples.length; i += 512) {
     found.push(...detector.process(samples.subarray(i, i + 512), i / sr));
@@ -200,6 +201,53 @@ test('catena completa: dall\'audio con la banda al BPM', () => {
   const worst = Math.max(...out.map((o) => Math.abs(o.bpm - 114)));
   console.log('  errore massimo:', worst.toFixed(2), 'BPM');
   assert.ok(worst < 3);
+});
+
+// ---------- doppio ascolto ----------
+
+function hear(samples, sr = 48000) {
+  const ear = new Ear(sr, 5);
+  const out = [];
+  for (let i = 0; i + 512 <= samples.length; i += 512) {
+    for (const hit of ear.process(samples.subarray(i, i + 512), i / sr)) {
+      out.push({ ...hit, bpm: ear.tracker.bpm, onDrum: ear.onDrum });
+    }
+  }
+  return { ear, out };
+}
+
+test('ascolto: mani vicine e a un metro, stanza silenziosa e rumorosa', () => {
+  for (const [gain, noise] of [[0.8, 0.002], [0.2, 0.002], [0.05, 0.002], [0.1, 0.01], [0.4, 0.02]]) {
+    const hits = march({ beats: 50, bpmAt: steady(112), jitter: 0.015 });
+    const { out } = hear(claps({ hits, seconds: 28, gain, noise }));
+    const r = compare(hits, out.map((o) => o.t));
+    const worst = Math.max(...out.slice(8).map((o) => Math.abs(o.bpm - 112)));
+    console.log(`  forza ${gain}, rumore ${noise}: mancati ${r.missed}, falsi ${r.extra}, errore massimo ${worst.toFixed(2)} BPM`);
+    assert.ok(r.missed <= 1 && r.extra <= 1);
+    assert.ok(worst < 2.5);
+  }
+});
+
+test('ascolto: con la cassa presente conta solo lei, anche col rullante', () => {
+  for (let seed = 1; seed <= 4; seed++) {
+    const hits = march({ beats: 80, bpmAt: steady(116), start: 6, seed });
+    const { out, ear } = hear(render({ hits, seconds: 46, band: 0.15, seed }));
+    const from = hits[10]; // la finestra di 8 passi contiene ancora la tuba che suonava prima
+    const during = out.filter((o) => o.t > from);
+    const worst = Math.max(...during.map((o) => Math.abs(o.bpm - 116)));
+    console.log(`  seme ${seed}: errore massimo ${worst.toFixed(2)} BPM`);
+    assert.ok(ear.onDrum && during.every((o) => o.onDrum));
+    assert.ok(worst < 1.5);
+  }
+});
+
+test('ascolto: dopo 8 secondi senza cassa tornano a valere le mani', () => {
+  const drum = render({ hits: march({ beats: 16, bpmAt: steady(120) }), seconds: 40 });
+  const clapped = march({ beats: 30, bpmAt: steady(100), start: 20 });
+  const hands = claps({ hits: clapped, seconds: 40 });
+  const { out, ear } = hear(drum.map((s, i) => s + hands[i]));
+  assert.ok(out.some((o) => o.onDrum) && !ear.onDrum);
+  assert.ok(Math.abs(out.at(-1).bpm - 100) < 2.5);
 });
 
 // ---------- guida ----------

@@ -1,11 +1,12 @@
 // L'app deve partire anche senza rete, in mezzo a una sfilata.
 // A ogni pubblicazione che cambia un file va alzata la versione.
 const PREFIX = 'metronomo-adattivo-';
-const CACHE = PREFIX + '1';
+const CACHE = PREFIX + '2';
 const FILES = [
   './',
   'style.css',
   'app.js',
+  'core/ear.js',
   'core/onset.js',
   'core/tempo.js',
   'core/guide.js',

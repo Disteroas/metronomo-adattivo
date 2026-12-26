@@ -7,7 +7,7 @@ Nota di progetto nel vault: `05-Progetti/Metronomo adattivo.md`.
 
 ## Struttura
 
-- `core/onset.js` campioni → istanti dei colpi. `core/tempo.js` colpi → BPM e fase. `core/guide.js` click e ritardo cuffie.
+- `core/onset.js` campioni → istanti dei colpi in una banda. `core/ear.js` due ascolti (cassa, colpi qualsiasi): con la cassa presente conta solo lei. `core/tempo.js` colpi → BPM e fase. `core/guide.js` click e ritardo cuffie.
   Sono JavaScript puro, senza browser: è la parte da riscrivere in Swift per l'app Watch, con gli stessi test.
 - `core/capture-worklet.js` inoltra solo i campioni. `app.js` audio del browser, stati, schermo.
 - `sw.js` fa partire l'app senza rete.

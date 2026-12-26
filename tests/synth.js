@@ -59,6 +59,38 @@ export function render({ hits, seconds, sr = 48000, gain = 0.6, gains, band = 0,
   return out;
 }
 
+// Toglie i bassi (quattro poli): una mano non ne produce.
+function thin(samples, freq, sr = 48000) {
+  const a = Math.exp((-2 * Math.PI * freq) / sr);
+  for (let pole = 0; pole < 4; pole++) {
+    let x1 = 0;
+    let y1 = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const y = a * (y1 + samples[i] - x1);
+      x1 = samples[i];
+      y1 = y;
+      samples[i] = y;
+    }
+  }
+  return samples;
+}
+
+// Battito di mani: scoppio di rumore di pochi ms, coda della stanza, fruscio di fondo.
+export function claps({ hits, seconds, sr = 48000, gain = 0.4, noise = 0.002, seed = 3 }) {
+  const random = rng(seed);
+  const out = new Float32Array(Math.round(seconds * sr));
+  for (const hit of hits) {
+    const from = Math.round(hit * sr);
+    for (let i = 0; i < 0.4 * sr && from + i < out.length; i++) {
+      const t = i / sr;
+      out[from + i] += gain * (2 * random() - 1) * (Math.exp(-t / 0.006) + 0.12 * Math.exp(-t / 0.1));
+    }
+  }
+  thin(out, 500, sr);
+  for (let i = 0; i < out.length; i++) out[i] += noise * (2 * random() - 1);
+  return out;
+}
+
 export function wav(samples, sr = 48000) {
   const buffer = Buffer.alloc(44 + samples.length * 2);
   buffer.write('RIFF', 0);

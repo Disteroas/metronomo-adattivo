@@ -19,6 +19,8 @@ L'audio è sintetico (`tests/synth.js`): si decidono gli istanti dei colpi, con 
 | Rallentando 120 → 108 | La retta su 8 passi è centrata circa 4 passi fa | Un po' di ritardo è il prezzo della stabilità | scarto massimo 1,6 BPM |
 | Cambio improvviso | Tre colpi fuori passo ma regolari fra loro: nuovo aggancio | «Non sono io a sbagliare, è cambiato il tempo» | assestato in 4-7 colpi |
 | Colpi casuali | 300 sequenze senza senso: il BPM resta un numero finito e plausibile | Qualunque cosa succeda, lo schermo non impazzisce | superata |
+| Mani, senza cassa | Seconda banda (250-6000 Hz) con soglia 8 volte più bassa; vale finché la cassa non dà un tempo, o dopo 8 s senza cassa | Un orecchio per il tamburo, uno per tutto il resto | 0 mancati su 50 anche con battiti molto deboli, al più 1 falso; errore massimo 1,0 BPM |
+| Cassa dopo le mani o la banda | Dal primo aggancio della cassa si ignorano gli altri suoni | Quando parte il tamburo, si ascolta solo lui | dal decimo colpo BPM entro 1,5 |
 | Guida | Suonatore simulato che corregge una parte dello scarto col click | Come una persona: un po' alla volta | 110 → 120 in 43 s; se non segue, la guida resta con lui (massimo 114 per chi tiene 110) |
 | Ritardo cuffie | Mediana degli scarti colpo-click; rifiuto se dispersi | Batti sul click: la differenza è il ritardo | 0-400 ms, errore entro 15 ms |
 
@@ -28,7 +30,7 @@ nessun aggancio vicino a 158 BPM; soglia «sorda» dopo un forte.
 Un criterio è stato cambiato in corsa: con tuba a 16 dB si chiedeva al massimo 1 colpo falso. Ora se ne
 ammettono 8 su 60, ma si pretende che il BPM resti entro 1,5: è il BPM la cosa che conta.
 
-## 2. App intera in Chrome (`npm run test:e2e`), 54 prove
+## 2. App intera in Chrome (`npm run test:e2e`), 62 prove
 
 - **File audio nel microfono.** Percorso reale fino allo schermo. Oracolo: primo campione sopra soglia nel
   segnale grezzo, calcolato fuori dall'app. Click (più ritardo cuffie) entro 26 ms dai colpi veri.
@@ -41,6 +43,13 @@ ammettono 8 su 60, ma si pretende che il BPM resti entro 1,5: è il BPM la cosa 
 
 Difetti trovati e corretti: errore durante il cambio di microfono; misura del ritardo rifiutata a chi parte
 fuori fase. Con 10 click di riscaldamento invece di 4: 0 rifiuti su 900 simulazioni.
+
+### Prima prova sul telefono, 26 dicembre: fallita
+
+Con mani e video di una marcia lo schermo restava su «Suona». Causa (misurata su audio sintetico): si ascoltava
+solo sotto i 160 Hz, dove un battito di mani è almeno 10 volte sotto soglia: 0 colpi su 60. Le prove usavano
+solo la cassa, quindi non potevano accorgersene. Corretto col doppio ascolto; ora lo schermo distingue «Suona»,
+«Ti sento» (colpi non regolari) e «Il microfono è muto» (nessun segnale).
 
 ## 3. Cosa NON è verificato
 
@@ -58,5 +67,6 @@ Prova in dieci minuti, a casa: (a) AirPods collegate, avvia, leggi il nome del m
 
 ## 4. Limiti noti
 
+- Misura colpi, non brani: il tempo di una registrazione musicale non è garantito.
 - Sotto 80 BPM (marce funebri) mostra il doppio; vicino a 80 e a 160 può scegliere l'ottava sbagliata.
 - Durante un rallentando il numero arriva con circa 2 secondi di ritardo (derivato: metà finestra).

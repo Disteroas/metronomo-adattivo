@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from './server.js';
-import { march, render, wav } from './synth.js';
+import { claps, march, render, wav } from './synth.js';
 
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const shots = fileURLToPath(new URL('./shots', import.meta.url));
@@ -142,6 +142,9 @@ const DRUMMER = (bpm, hear, follows = true) => `(() => {
     const ctx = spy.ctx, sr = ctx.sampleRate, out = ctx.createMediaStreamDestination();
     const drum = ctx.createBuffer(1, sr * 0.6, sr), d = drum.getChannelData(0);
     for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] = 0.7 * Math.min(1, t / 0.003) * Math.exp(-t / 0.14) * Math.sin(390 * t); }
+    const hiss = ctx.createBuffer(1, sr, sr), h = hiss.getChannelData(0); // un microfono vero non è mai a zero
+    for (let i = 0; i < sr; i++) h[i] = 0.0005 * (2 * Math.random() - 1);
+    const noise = ctx.createBufferSource(); noise.drum = true; noise.buffer = hiss; noise.loop = true; noise.connect(out); noise.start(0);
     let next = ctx.currentTime + 0.5;
     clearInterval(window.drumTimer);
     window.drumTimer = setInterval(() => {
@@ -238,6 +241,30 @@ await withPage({ audioFile: file }, ['window.RECORD = true;', SPY], async (page)
   await page.press('#mic');
   check('il tasto microfono lo spegne davvero', (await page.run('spy.tracks.every((t) => t.readyState === "ended")'))
     && (await page.text('#status')) === 'Microfono spento' && (await page.text('#number')) === 'Inizia');
+});
+
+console.log('\n# Battito di mani a 104 BPM');
+const handsFile = join(tmpdir(), 'metronomo-mani.wav');
+const clapped = march({ beats: 24, bpmAt: () => 104, start: 5, jitter: 0.015 });
+await writeFile(handsFile, wav(claps({ hits: clapped, seconds: 40, gain: 0.15 })));
+await withPage({ audioFile: handsFile }, [SPY], async (page) => {
+  await page.press('#stage');
+  check('prima dei colpi: «Suona»', await page.until(`document.getElementById('message-text').textContent === 'Suona'`, 3000));
+  check('primi colpi: «Ti sento»', await page.until(`document.getElementById('message-text').textContent === 'Ti sento'`, 9000));
+  check('mani: compare il BPM', await page.until(`/^\\d+$/.test(document.getElementById('number').textContent)`, 6000));
+  await sleep(6000);
+  check('mani: 104 (±2)', Math.abs(Number(await page.text('#number')) - 104) <= 2, await page.text('#number'));
+  await page.press('#stage');
+  await sleep(2500);
+  check('mani: la guida parte', (await page.run('spy.clicks.length')) >= 3 && (await page.text('#hint')).startsWith('Click a 10'), await page.text('#hint'));
+});
+await rm(handsFile);
+
+console.log('\n# Microfono muto (come può capitare con le cuffie Bluetooth)');
+await withPage({}, [SPY, `navigator.mediaDevices.getUserMedia = async () => spy.ctx.createMediaStreamDestination().stream;`], async (page) => {
+  await page.press('#stage');
+  check('lo dice', await page.until(`document.getElementById('message-text').textContent === 'Il microfono è muto'`, 6000), await page.text('#hint'));
+  await page.shot('12-muto');
 });
 
 console.log('\n# Suonatore che segue il click: 110 -> 116, 2 BPM ogni 8 passi');

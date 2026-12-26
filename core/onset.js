@@ -1,4 +1,4 @@
-// Dai campioni del microfono agli istanti dei colpi di cassa.
+// Dai campioni del microfono agli istanti dei colpi, in una banda di frequenze.
 // Nessuna dipendenza dal browser: lo stesso file gira nella pagina e nei test.
 
 const HOP_S = 0.005;       // un valore di energia ogni 5 ms
@@ -37,11 +37,13 @@ class Biquad {
 }
 
 export class OnsetDetector {
-  constructor(sampleRate, sensitivity = 5) {
+  // `quietest`: livello minimo di un colpo a sensibilità 5.
+  constructor(sampleRate, sensitivity, { low, high, quietest }) {
+    this.quietest = quietest;
     this.sampleRate = sampleRate;
     this.hop = Math.round(sampleRate * HOP_S);
-    this.highpass = new Biquad('highpass', 30, sampleRate);
-    this.lowpass = new Biquad('lowpass', 160, sampleRate);
+    this.highpass = new Biquad('highpass', low, sampleRate);
+    this.lowpass = new Biquad('lowpass', high, sampleRate);
     this.sum = 0;
     this.count = 0;
     this.energies = [];
@@ -55,7 +57,7 @@ export class OnsetDetector {
 
   // 1 = sente solo i colpi forti, 10 = sente anche i colpi leggeri.
   setSensitivity(value) {
-    this.floor = 0.012 * 2 ** ((5 - value) / 1.5);
+    this.floor = this.quietest * 2 ** ((5 - value) / 1.5);
     this.ratio = 0.42 * 2 ** ((5 - value) / 4);
   }
 
