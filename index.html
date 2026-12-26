@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Metronomo adattivo</title>
+  <meta name="description" content="Misura il tempo dei colpi di grancassa e ti accompagna al BPM che vuoi.">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0c0e">
+  <meta name="apple-mobile-web-app-title" content="Metronomo">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body data-cue="none">
+  <header>
+    <button id="mic" class="icon" aria-pressed="false" aria-label="Microfono">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      <span id="level" aria-hidden="true"></span>
+    </button>
+    <p id="status">Microfono spento</p>
+    <button id="open-settings" class="icon" aria-label="Impostazioni">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+    </button>
+  </header>
+
+  <button id="stage">
+    <span id="steps" aria-hidden="true"><i></i><i></i></span>
+    <span id="number">Inizia</span>
+    <span id="message" role="status">
+      <svg id="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5 12l7-7 7 7"/></svg>
+      <span id="message-text">Appoggia il telefono sulla cassa</span>
+    </span>
+    <span id="hint">Uso il microfono. L'audio resta sul telefono.</span>
+  </button>
+
+  <footer>
+    <button id="goal-down" class="round" aria-label="Abbassa l'obiettivo">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+    </button>
+    <p id="goal-box">Obiettivo <output id="goal">120</output></p>
+    <button id="goal-up" class="round" aria-label="Alza l'obiettivo">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+    </button>
+  </footer>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form method="dialog">
+      <h1 id="settings-title">Impostazioni</h1>
+
+      <fieldset>
+        <legend>Guida</legend>
+        <label>Cambia di
+          <select id="step">
+            <option value="1">1 BPM</option>
+            <option value="2">2 BPM</option>
+            <option value="3">3 BPM</option>
+            <option value="4">4 BPM</option>
+            <option value="5">5 BPM</option>
+          </select>
+        </label>
+        <label>Ogni
+          <select id="every">
+            <option value="8">8 passi</option>
+            <option value="16">16 passi</option>
+            <option value="32">32 passi</option>
+            <option value="64">64 passi</option>
+          </select>
+        </label>
+        <p>Il click cambia solo se lo stai seguendo. 16 passi sono 8 battute di marcia in 2/4.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Ritardo delle cuffie</legend>
+        <label>Anticipo del click <output id="delay-value"></output>
+          <input id="delay" type="range" min="0" max="500" step="5">
+        </label>
+        <button id="calibrate" type="button" class="wide">Misura il ritardo</button>
+        <p id="calibration" role="status"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Microfono</legend>
+        <label>Ingresso
+          <select id="input"><option value="">Automatico: quello del telefono</option></select>
+        </label>
+        <label>Sensibilità <output id="sensitivity-value"></output>
+          <input id="sensitivity" type="range" min="1" max="10" step="1">
+        </label>
+        <p>Abbassala se conta colpi che non fai, alzala se ne perde.</p>
+      </fieldset>
+
+      <button class="wide primary">Fatto</button>
+    </form>
+  </dialog>
+</body>
+</html>

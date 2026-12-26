@@ -1,0 +1,62 @@
+# Validazione
+
+Ogni prova confronta l'app con una verità nota **in partenza**, non con ciò che l'app stessa dichiara.
+Marcatura: *misurato* = numero uscito da una prova; *derivato* = segue da un conto; *ipotesi* = da verificare sul campo.
+
+## 1. Nucleo (`npm test`)
+
+L'audio è sintetico (`tests/synth.js`): si decidono gli istanti dei colpi, con un'imprecisione umana di
+10 ms, e da quelli si genera il suono di cassa, tuba, rullante e rumore. L'oracolo è la lista degli istanti.
+
+| Cosa | Perché (rigore) | Intuizione | Esito (misurato) |
+|---|---|---|---|
+| Colpi, cassa sola | Filtro 30-160 Hz ed energia su 20 ms; istante a metà salita, quindi indipendente dalla forza | Si guarda quando il suono «si alza», non quanto è forte | 0 mancati, 0 falsi; dispersione 0,6 ms |
+| Colpi con la banda | Tuba 22 e 16 dB sotto la cassa: stessa zona di frequenza, è il disturbo peggiore | La tuba è bassa come la cassa: la distingue solo il volume | 0 mancati; a 16 dB fino a 6 falsi su 60, BPM entro 0,8 |
+| Microfono saturo | Il tamburo a contatto supera il fondo scala | Il telefono è *sopra* la cassa: distorcerà | 0 mancati, 0 falsi |
+| Forte → piano | Il riferimento di volume decade in 4 s | Dopo un fortissimo l'orecchio si riabitua | 3 colpi persi su 60 |
+| BPM 86-150 | Pendenza della retta sugli ultimi 8 passi | Media su più passi: l'errore del singolo colpo si diluisce | errore massimo 1,4 BPM |
+| Un colpo ogni due passi, raddoppi, colpi saltati | I colpi si contano per *numero di passo*: un passo vuoto non cambia la pendenza | Se manchi un gradino la scala non cambia inclinazione | sempre 120, mai 60 |
+| Rallentando 120 → 108 | La retta su 8 passi è centrata circa 4 passi fa | Un po' di ritardo è il prezzo della stabilità | scarto massimo 1,6 BPM |
+| Cambio improvviso | Tre colpi fuori passo ma regolari fra loro: nuovo aggancio | «Non sono io a sbagliare, è cambiato il tempo» | assestato in 4-7 colpi |
+| Colpi casuali | 300 sequenze senza senso: il BPM resta un numero finito e plausibile | Qualunque cosa succeda, lo schermo non impazzisce | superata |
+| Guida | Suonatore simulato che corregge una parte dello scarto col click | Come una persona: un po' alla volta | 110 → 120 in 43 s; se non segue, la guida resta con lui (massimo 114 per chi tiene 110) |
+| Ritardo cuffie | Mediana degli scarti colpo-click; rifiuto se dispersi | Batti sul click: la differenza è il ritardo | 0-400 ms, errore entro 15 ms |
+
+Difetti trovati da queste prove e corretti: BPM non valido (`NaN`) con colpi ravvicinati o dopo un silenzio;
+nessun aggancio vicino a 158 BPM; soglia «sorda» dopo un forte.
+
+Un criterio è stato cambiato in corsa: con tuba a 16 dB si chiedeva al massimo 1 colpo falso. Ora se ne
+ammettono 8 su 60, ma si pretende che il BPM resti entro 1,5: è il BPM la cosa che conta.
+
+## 2. App intera in Chrome (`npm run test:e2e`), 54 prove
+
+- **File audio nel microfono.** Percorso reale fino allo schermo. Oracolo: primo campione sopra soglia nel
+  segnale grezzo, calcolato fuori dall'app. Click (più ritardo cuffie) entro 26 ms dai colpi veri.
+- **Suonatore ad anello chiuso.** Sente i click con un ritardo noto e risponde. Sale 110-112-114-116; quando
+  rallenta a 106 la guida lo raggiunge e torna in fase entro 40 ms.
+- **Ritardo cuffie.** Vero 233 ms, misurato 255: i 22 ms in più sono il microfono, ed è giusto che ci siano,
+  perché anche il colpo passa da lì.
+- **Resto.** Interruzione e ripresa, microfono negato, scelta del microfono con le AirPods, comandi, limiti,
+  memoria, cinque formati di schermo, avvio e ascolto senza rete, microfono davvero spento.
+
+Difetti trovati e corretti: errore durante il cambio di microfono; misura del ritardo rifiutata a chi parte
+fuori fase. Con 10 click di riscaldamento invece di 4: 0 rifiuti su 900 simulazioni.
+
+## 3. Cosa NON è verificato
+
+Sono ipotesi finché non si prova sul telefono vero, sopra una cassa vera.
+
+1. **iPhone con AirPods.** Safari può non lasciar usare insieme il microfono del telefono e l'uscita Bluetooth.
+   *Falsificata se* in alto non compare il microfono dell'iPhone, o il click esce dall'altoparlante.
+2. **Volume del click** in mezzo alla banda. *Falsificata se* non si sente.
+3. **Banda vera.** Il suono di prova è sintetico. *Falsificata se* il numero salta mentre si suona regolari.
+4. **Schermo acceso** per tutta la sfilata, e durata della batteria.
+
+Prova in dieci minuti, a casa: (a) AirPods collegate, avvia, leggi il nome del microfono in alto;
+(b) Impostazioni, «Misura il ritardo»; (c) suona a tempo e tocca il numero: il click deve cadere sui colpi;
+(d) rallenta apposta: compare «Accelera», poi il click ti raggiunge; (e) modalità aereo, chiudi e riapri.
+
+## 4. Limiti noti
+
+- Sotto 80 BPM (marce funebri) mostra il doppio; vicino a 80 e a 160 può scegliere l'ottava sbagliata.
+- Durante un rallentando il numero arriva con circa 2 secondi di ritardo (derivato: metà finestra).
