@@ -27,13 +27,15 @@
   </header>
 
   <button id="stage">
-    <span id="steps" aria-hidden="true"><i></i><i></i></span>
-    <span id="number">Inizia</span>
-    <span id="message" role="status">
-      <svg id="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5 12l7-7 7 7"/></svg>
-      <span id="message-text">Appoggia il telefono sulla cassa</span>
+    <span id="reading">
+      <span id="number">Inizia</span>
+      <span id="message" role="status">
+        <svg id="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5 12l7-7 7 7"/></svg>
+        <span id="message-text">Appoggia il telefono sulla cassa</span>
+      </span>
+      <span id="hint">Uso il microfono. L'audio resta sul telefono.</span>
     </span>
-    <span id="hint">Uso il microfono. L'audio resta sul telefono.</span>
+    <span id="lane" aria-hidden="true"><span id="rail"><i id="ball"></i></span><i id="floor"></i></span>
   </button>
 
   <footer>
@@ -69,7 +71,12 @@
             <option value="64">64 passi</option>
           </select>
         </label>
-        <p>Il click cambia solo se lo stai seguendo. 16 passi sono 8 battute di marcia in 2/4.</p>
+        <p>La guida cambia solo se la stai seguendo. 16 passi sono 8 battute di marcia in 2/4.</p>
+        <label>Click in cuffia
+          <input id="click" type="checkbox">
+        </label>
+        <p>Senza click segui la palla: colpisci quando tocca terra.</p>
+        <p id="last-run"></p>
       </fieldset>
 
       <fieldset>

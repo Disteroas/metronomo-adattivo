@@ -100,7 +100,7 @@ async function launch({ audioFile, allowMic = true } = {}) {
 // Annota ogni click (istante di partenza) e, sul microfono grezzo, i colpi veri:
 // oracolo indipendente dall'app, primo campione sopra soglia.
 const SPY = `(() => {
-  window.spy = { clicks: [], real: [], heardUntil: 0, ctx: null, tracks: [] };
+  window.spy = { clicks: [], seen: [], real: [], heardUntil: 0, ctx: null, tracks: [] };
   const Native = window.AudioContext;
   window.AudioContext = class extends Native { constructor(o) { super(o); spy.ctx = this; } };
   const start = AudioBufferSourceNode.prototype.start;
@@ -113,6 +113,20 @@ const SPY = `(() => {
     spy.clicks = spy.clicks.filter((c) => c.node !== this);
     return stop.call(this);
   };
+  // Occhio: istante in cui la palla, vista da fuori, smette di scendere e risale.
+  let height = null, falling = false, before = 0;
+  (function look() {
+    requestAnimationFrame(look);
+    const rail = document.getElementById('rail');
+    if (!rail || !spy.ctx || !document.body.hasAttribute('data-guide')) { height = null; return; }
+    const h = -new DOMMatrix(getComputedStyle(rail).transform).f;
+    const now = spy.ctx.currentTime;
+    if (height !== null) {
+      if (h > height && falling) spy.seen.push(h < height + 1 ? now : before);
+      falling = h < height;
+    }
+    height = h; before = now;
+  })();
   const create = Native.prototype.createMediaStreamSource;
   Native.prototype.createMediaStreamSource = function (stream) {
     const node = create.call(this, stream);
@@ -156,7 +170,7 @@ const DRUMMER = (bpm, hear, follows = true) => `(() => {
         }
         let after = next + p;
         const last = drummer.last;
-        const heard = spy.clicks.map((c) => c.at + drummer.hear).filter((t) => t <= next + 0.1);
+        const heard = (drummer.eyes ? spy.seen : spy.clicks.map((c) => c.at + drummer.hear)).filter((t) => t <= next + 0.1);
         if (drummer.follows && heard.length && last) {
           const e = heard.reduce((a, b) => Math.abs(b - last) < Math.abs(a - last) ? b : a) - last;
           if (Math.abs(e) < p / 2) { after += 0.5 * e; drummer.bpm = 60 / (p + 0.08 * e); }
@@ -219,19 +233,21 @@ await withPage({ audioFile: file }, ['window.RECORD = true;', SPY], async (page)
   for (let i = 0; i < 30; i++) { seen.push(Number(await page.text('#number'))); await sleep(100); }
   check('mostra 112 (±1)', seen.every((n) => Math.abs(n - 112) <= 1), [...new Set(seen)].join(','));
   check('distanza dall\'obiettivo', /^[789] sotto l'obiettivo$/.test(await page.text('#message-text')), await page.text('#message-text'));
-  check('i passi si alternano', await page.run(`new Promise((done) => { const s = new Set(); const t0 = performance.now();
-    const f = () => { const [l, r] = document.querySelectorAll('#steps i'); s.add(+l.classList.contains('on') + '' + +r.classList.contains('on'));
-    performance.now() - t0 < 2500 ? requestAnimationFrame(f) : done(s.has('10') && s.has('01') && !s.has('11')); }; f(); })`));
+  check('senza guida niente palla e niente barre', await page.run(`document.getElementById('lane').offsetHeight === 0 && !document.getElementById('steps')`));
   await page.shot('02-misura');
   const from = await page.run('spy.ctx.currentTime');
   await page.press('#stage');
-  check('il tocco avvia la guida', (await page.text('#hint')).startsWith('Click a 112, obiettivo 120'), await page.text('#hint'));
+  check('il tocco avvia la guida', (await page.text('#hint')).startsWith('Guida a 112, obiettivo 120'), await page.text('#hint'));
   await sleep(6500);
-  const { clicks, real, until } = await page.run('({ clicks: spy.clicks.map((c) => c.at), real: spy.real, until: spy.heardUntil })');
+  const { clicks, seen: lands, real, until } = await page.run('({ seen: spy.seen, clicks: spy.clicks.map((c) => c.at), real: spy.real, until: spy.heardUntil })');
   const offsets = clicks.filter((c) => c + 0.18 < until - 0.1).map((c) => {
     const heard = c + 0.18;
     return heard - real.reduce((a, b) => (Math.abs(b - heard) < Math.abs(a - heard) ? b : a));
   });
+  const landings = lands.filter((t) => t < until - 0.2).map((t) => t + 0.04)
+    .map((t) => t - real.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a)));
+  check('la palla tocca terra sui colpi veri', landings.length >= 8 && landings.every((o) => Math.abs(o) < 0.05),
+    `${landings.length} rimbalzi, mediana ${(median(landings) * 1000).toFixed(0)} ms, massimo ${(Math.max(...landings.map(Math.abs)) * 1000).toFixed(0)} ms`);
   check('il primo click arriva subito', clicks[0] - from < 1, `${(clicks[0] - from).toFixed(2)} s`);
   check('click (più ritardo cuffie) sui colpi veri', offsets.length >= 8 && offsets.every((o) => Math.abs(o) < 0.04),
     `${offsets.length} click, mediana ${(median(offsets) * 1000).toFixed(0)} ms, massimo ${(Math.max(...offsets.map(Math.abs)) * 1000).toFixed(0)} ms`);
@@ -256,7 +272,7 @@ await withPage({ audioFile: handsFile }, [SPY], async (page) => {
   check('mani: 104 (±2)', Math.abs(Number(await page.text('#number')) - 104) <= 2, await page.text('#number'));
   await page.press('#stage');
   await sleep(2500);
-  check('mani: la guida parte', (await page.run('spy.clicks.length')) >= 3 && (await page.text('#hint')).startsWith('Click a 10'), await page.text('#hint'));
+  check('mani: la guida parte', (await page.run('spy.clicks.length')) >= 3 && (await page.text('#hint')).startsWith('Guida a 10'), await page.text('#hint'));
 });
 await rm(handsFile);
 
@@ -276,7 +292,7 @@ await withPage({}, [`localStorage.setItem('metronomo-adattivo', JSON.stringify({
   await page.until(`/^\\d+$/.test(document.getElementById('number').textContent)`, 6000);
   await sleep(3000);
   await page.press('#stage');
-  check('arriva a 116', await page.until(`document.getElementById('hint').textContent.startsWith("Click a 116, l'obiettivo")`, 45000), await page.text('#hint'));
+  check('arriva a 116', await page.until(`document.getElementById('hint').textContent.startsWith("Guida a 116, l'obiettivo")`, 45000), await page.text('#hint'));
   await sleep(6000);
   const clicks = await page.run('spy.clicks.map((c) => c.at)');
   const bpms = gapsOf(clicks).map((g) => Math.round(60 / g));
@@ -290,12 +306,15 @@ await withPage({}, [`localStorage.setItem('metronomo-adattivo', JSON.stringify({
     await sleep(250);
     const bad = await page.run(`(() => { const out = [];
       if (!/^1\\d\\d$/.test(document.getElementById('number').textContent)) out.push('manca il numero');
-      for (const s of ['#number', '#message', '#hint', '#goal', '#goal-up', '#goal-down', '#mic', '#open-settings', '#steps']) {
+      for (const s of ['#number', '#message', '#hint', '#goal', '#goal-up', '#goal-down', '#mic', '#open-settings', '#ball', '#floor']) {
         const r = document.querySelector(s).getBoundingClientRect();
         if (r.left < 0 || r.top < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) out.push(s + ' fuori');
       }
       const box = (s) => document.querySelector(s).getBoundingClientRect();
-      if (box('#number').top < box('#steps').bottom - 12) out.push('numero sui passi');
+      const lane = box('#lane'), text = box('#reading'); // la corsa della palla non deve coprire il testo
+      if (lane.top < text.bottom && lane.left < text.right) out.push('palla sul testo');
+      const travel = document.getElementById('rail').offsetHeight;
+      if (travel < 80) out.push('corsa troppo corta: ' + travel);
       if (box('#hint').bottom > box('#stage').bottom + 0.5) out.push('testo oltre la zona centrale');
       return out.join(', '); })()`);
     check(`impaginazione ${w}x${h}`, bad === '', bad);
@@ -306,7 +325,7 @@ await withPage({}, [`localStorage.setItem('metronomo-adattivo', JSON.stringify({
   check('la banda rallenta: compare «Accelera»', await page.until(`document.body.dataset.cue === 'up'`, 6000));
   await sleep(350);
   await page.shot('04-accelera');
-  check('la guida la raggiunge', await page.until(`/^Click a 10[5678],/.test(document.getElementById('hint').textContent)`, 9000), await page.text('#hint'));
+  check('la guida la raggiunge', await page.until(`/^Guida a 10[5678],/.test(document.getElementById('hint').textContent)`, 9000), await page.text('#hint'));
   await sleep(4000);
   const after = await page.run('({ c: spy.clicks.map((c) => c.at), h: drummer.hits })');
   const off = after.c.filter((c) => c + 0.2 < after.h.at(-1)).slice(-4).map((c) => { const e = c + 0.2; return Math.min(...after.h.map((h) => Math.abs(h - e))); });
@@ -320,6 +339,23 @@ await withPage({}, [`localStorage.setItem('metronomo-adattivo', JSON.stringify({
   check('silenzio: «Non ti sento»', await page.until(`document.getElementById('message-text').textContent === 'Non ti sento'`, 6000));
   await page.press('#stage');
   check('silenzio lungo: torna in attesa', await page.until(`document.getElementById('message-text').textContent === 'Suona'`, 6000));
+});
+
+console.log('\n# Solo con gli occhi: click spento, il suonatore vede la palla e basta, 110 -> 116');
+await withPage({}, [`localStorage.setItem('metronomo-adattivo', JSON.stringify({ goal: 116, step: 2, every: 8, click: false }));`, SPY, DRUMMER(110, 0)], async (page) => {
+  await page.run('drummer.eyes = true; 0');
+  await page.press('#stage');
+  await page.until(`/^\\d+$/.test(document.getElementById('number').textContent)`, 6000);
+  await sleep(3000);
+  await page.press('#stage');
+  check('arriva a 116 guardando', await page.until(`document.getElementById('hint').textContent.startsWith("Guida a 116, l'obiettivo")`, 45000), await page.text('#hint'));
+  await sleep(6000);
+  check('il suonatore è arrivato lì', Math.abs((await page.run('drummer.bpm')) - 116) < 1.5, (await page.run('drummer.bpm')).toFixed(1));
+  check('nessun click emesso', (await page.run('spy.clicks.length')) === 0);
+  await page.press('#stage');
+  await page.press('#open-settings');
+  check('la precisione è riportata', /^Ultima guida, solo schermo: \d+ colpi, metà entro ±\d+ ms/.test(await page.text('#last-run')), await page.text('#last-run'));
+  await page.shot('13-precisione');
 });
 
 console.log('\n# Interruzione, ripresa, misura del ritardo');

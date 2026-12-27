@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 // ---------- impostazioni ----------
 
 const STORE = 'metronomo-adattivo';
-const settings = { goal: 120, step: 2, every: 16, delay: 180, calibrated: false, sensitivity: 5, input: '' };
+const settings = { goal: 120, step: 2, every: 16, click: true, delay: 180, calibrated: false, sensitivity: 5, input: '' };
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem(STORE)));
 } catch { /* memoria non disponibile o illeggibile: valgono i valori iniziali */ }
@@ -33,6 +33,11 @@ let calibration = null; // { clicks, hits, start }
 let scheduled = [];     // click in attesa: { source, at }
 
 const delay = () => settings.delay / 1000;
+
+// La palla tocca terra un po' prima del passo: compensa il ritardo dello schermo e quello del microfono.
+// Stima, non misurata sul telefono: si corregge con lo scarto mostrato in «Ultima guida».
+const SCREEN_LEAD = 0.04;
+let lastRun = null; // { click, hits, offset, spread, realigned }
 
 // ---------- audio ----------
 
@@ -222,7 +227,9 @@ function cancelClicks() {
 setInterval(() => {
   if (!guide) return;
   // Il click parte in anticipo del ritardo delle cuffie, così si sente sul passo.
-  for (const beat of guide.advance(ctx.currentTime + delay() + 0.25)) playClick(beat - delay());
+  for (const beat of guide.advance(ctx.currentTime + delay() + 0.25)) {
+    if (settings.click) playClick(beat - delay());
+  }
 }, 50);
 
 function startGuide() {
@@ -237,6 +244,8 @@ function startGuide() {
 
 function stopGuide() {
   if (!guide) return;
+  const run = guide.summary();
+  if (run) lastRun = { ...run, click: settings.click };
   guide = null;
   cancelClicks();
 }
@@ -343,8 +352,8 @@ function view() {
   const stale = silence > 5;
   if (guide) {
     const target = Math.round(guide.bpm) === settings.goal
-      ? `Click a ${settings.goal}, l'obiettivo.`
-      : `Click a ${Math.round(guide.bpm)}, obiettivo ${settings.goal}.`;
+      ? `Guida a ${settings.goal}, l'obiettivo.`
+      : `Guida a ${Math.round(guide.bpm)}, obiettivo ${settings.goal}.`;
     const message = stale ? 'Non ti sento' : { up: 'Accelera', down: 'Rallenta', ok: 'A tempo', none: 'Suona' }[cue];
     return { number, stale, message, hint: `${target} Tocca per fermare.` };
   }
@@ -352,27 +361,30 @@ function view() {
   const message = stale ? 'Non ti sento'
     : gap === 0 ? 'Sei all\'obiettivo'
       : `${Math.abs(gap)} ${gap < 0 ? 'sotto' : 'sopra'} l'obiettivo`;
-  return { number, stale, message, hint: 'Tocca per farti guidare col click.' };
-}
-
-function currentStep() {
-  if (state !== 'listening') return null;
-  const now = ctx.currentTime;
-  const { tracker } = ear;
-  if (guide) {
-    for (let i = guide.beats.length - 1; i >= 0; i--) {
-      if (guide.beats[i] <= now) return guide.count - guide.beats.length + i;
-    }
-    return null;
-  }
-  return tracker.locked && now - tracker.lastBeat.t < 2 * tracker.period ? tracker.lastBeat.n : null;
+  return { number, stale, message, hint: 'Tocca per farti guidare.' };
 }
 
 const set = (id, text) => {
   if ($(id).textContent !== String(text)) $(id).textContent = text;
 };
 
-const [leftFoot, rightFoot] = $('steps').children;
+// L'orologio dell'audio avanza a scatti: per un moto fluido si usa quello della pagina, agganciato al primo.
+let clockGap = 0;
+function smoothTime() {
+  const wall = performance.now() / 1000;
+  const gap = ctx.currentTime - wall;
+  clockGap = Math.abs(gap - clockGap) > 0.1 ? gap : Math.max(gap, clockGap - 2e-5);
+  return wall + clockGap;
+}
+
+// La palla cade come un oggetto vero e tocca terra esattamente sul passo: la caduta fa prevedere il colpo.
+function drawBall() {
+  document.body.toggleAttribute('data-guide', guide !== null);
+  if (!guide) return;
+  const phase = guide.phase(smoothTime() + SCREEN_LEAD);
+  $('rail').style.transform = `translateY(${-400 * phase * (1 - phase)}%)`;
+  $('floor').classList.toggle('hit', phase < 0.2);
+}
 
 function draw() {
   requestAnimationFrame(draw);
@@ -386,9 +398,7 @@ function draw() {
   document.body.dataset.cue = stale ? 'none' : cue;
   document.body.toggleAttribute('data-stale', stale);
 
-  const step = currentStep();
-  leftFoot.classList.toggle('on', step !== null && Math.abs(step % 2) === 0);
-  rightFoot.classList.toggle('on', step !== null && Math.abs(step % 2) === 1);
+  drawBall();
 
   const active = state === 'listening';
   $('mic').setAttribute('aria-pressed', active);
@@ -446,6 +456,7 @@ function showSettings() {
   $('goal-up').disabled = settings.goal === MAX_BPM;
   $('step').value = settings.step;
   $('every').value = settings.every;
+  $('click').checked = settings.click;
   $('delay').value = settings.delay;
   set('delay-value', `${settings.delay} ms`);
   $('sensitivity').value = settings.sensitivity;
@@ -459,7 +470,17 @@ function showInputs(inputs) {
   $('input').value = inputs.some((d) => d.deviceId === settings.input) ? settings.input : '';
 }
 
+function describeRun() {
+  const run = guide?.summary() ? { ...guide.summary(), click: settings.click } : lastRun;
+  if (!run) return 'Dopo almeno 16 colpi con la guida, qui leggi quanto eri preciso.';
+  const ms = Math.round(run.offset * 1000);
+  const lost = run.realigned ? ` Hai perso la guida ${run.realigned === 1 ? 'una volta' : `${run.realigned} volte`}.` : '';
+  return `Ultima guida, ${run.click ? 'col click' : 'solo schermo'}: ${run.hits} colpi, metà entro ±${Math.round(run.spread * 1000)} ms, `
+    + `di solito ${Math.abs(ms)} ms ${ms < 0 ? 'prima' : 'dopo'}.${lost}`;
+}
+
 $('open-settings').addEventListener('click', () => {
+  set('last-run', describeRun());
   showSettings();
   say(settings.calibrated ? 'Misurato con le tue cuffie.' : 'È una stima per le AirPods: misuralo prima di usare la guida.');
   $('settings').showModal();
@@ -478,6 +499,13 @@ for (const id of ['step', 'every', 'delay', 'sensitivity']) {
     showSettings();
   });
 }
+
+$('click').addEventListener('change', () => {
+  settings.click = $('click').checked;
+  if (!settings.click && !calibration) cancelClicks();
+  if (guide) { guide.log = []; guide.realigned = 0; } // la precisione si misura in un modo per volta
+  save();
+});
 
 $('input').addEventListener('change', () => {
   settings.input = $('input').value;

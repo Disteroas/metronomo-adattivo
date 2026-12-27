@@ -22,6 +22,8 @@ L'audio è sintetico (`tests/synth.js`): si decidono gli istanti dei colpi, con 
 | Mani, senza cassa | Seconda banda (250-6000 Hz) con soglia 8 volte più bassa; vale finché la cassa non dà un tempo, o dopo 8 s senza cassa | Un orecchio per il tamburo, uno per tutto il resto | 0 mancati su 50 anche con battiti molto deboli, al più 1 falso; errore massimo 1,0 BPM |
 | Cassa dopo le mani o la banda | Dal primo aggancio della cassa si ignorano gli altri suoni | Quando parte il tamburo, si ascolta solo lui | dal decimo colpo BPM entro 1,5 |
 | Guida | Suonatore simulato che corregge una parte dello scarto col click | Come una persona: un po' alla volta | 110 → 120 in 43 s; se non segue, la guida resta con lui (massimo 114 per chi tiene 110) |
+| Palla: fase zero su ogni passo | La posizione dipende dalla stessa griglia dei click, anche quando il tempo cambia | Palla e click non possono raccontare due tempi diversi | superata |
+| Precisione dichiarata | 200 colpi con scarto 30 ms e dispersione 20 ms noti: l'app deve ritrovarli | Prima di fidarsi del righello si misura una cosa di lunghezza nota | entro 5 ms |
 | Ritardo cuffie | Mediana degli scarti colpo-click; rifiuto se dispersi | Batti sul click: la differenza è il ritardo | 0-400 ms, errore entro 15 ms |
 
 Difetti trovati da queste prove e corretti: BPM non valido (`NaN`) con colpi ravvicinati o dopo un silenzio;
@@ -30,7 +32,7 @@ nessun aggancio vicino a 158 BPM; soglia «sorda» dopo un forte.
 Un criterio è stato cambiato in corsa: con tuba a 16 dB si chiedeva al massimo 1 colpo falso. Ora se ne
 ammettono 8 su 60, ma si pretende che il BPM resti entro 1,5: è il BPM la cosa che conta.
 
-## 2. App intera in Chrome (`npm run test:e2e`), 62 prove
+## 2. App intera in Chrome (`npm run test:e2e`), 68 prove
 
 - **File audio nel microfono.** Percorso reale fino allo schermo. Oracolo: primo campione sopra soglia nel
   segnale grezzo, calcolato fuori dall'app. Click (più ritardo cuffie) entro 26 ms dai colpi veri.
@@ -38,6 +40,11 @@ ammettono 8 su 60, ma si pretende che il BPM resti entro 1,5: è il BPM la cosa 
   rallenta a 106 la guida lo raggiunge e torna in fase entro 40 ms.
 - **Ritardo cuffie.** Vero 233 ms, misurato 255: i 22 ms in più sono il microfono, ed è giusto che ci siano,
   perché anche il colpo passa da lì.
+- **Palla sui colpi veri.** Si osserva la palla da fuori (posizione sullo schermo, fotogramma per fotogramma) e
+  si confronta il contatto, più i 40 ms di anticipo, coi colpi nel segnale grezzo: mediana 9 ms, massimo 31.
+- **Solo con gli occhi.** Click spento; il suonatore simulato riceve soltanto gli istanti in cui la palla
+  rimbalza. Sale da 110 a 116, nessun click emesso. Dimostra che lo schermo *contiene* il tempo giusto, non che
+  una persona riesca a seguirlo: quello lo dice solo la prova 5 qui sotto.
 - **Resto.** Interruzione e ripresa, microfono negato, scelta del microfono con le AirPods, comandi, limiti,
   memoria, cinque formati di schermo, avvio e ascolto senza rete, microfono davvero spento.
 
@@ -60,6 +67,13 @@ Sono ipotesi finché non si prova sul telefono vero, sopra una cassa vera.
 2. **Volume del click** in mezzo alla banda. *Falsificata se* non si sente.
 3. **Banda vera.** Il suono di prova è sintetico. *Falsificata se* il numero salta mentre si suona regolari.
 4. **Schermo acceso** per tutta la sfilata, e durata della batteria.
+5. **Andare a tempo solo guardando.** Perché una palla e non un lampo: il lampo si vede quando il colpo è già
+   passato, la caduta invece fa prevedere il contatto, come chi prende una palla al volo.
+   Prova: un minuto di guida con «Click in cuffia» spento, guardando la palla; un minuto col click acceso, senza
+   guardare. Dopo ognuno, Impostazioni → «Ultima guida». *Falsificata se* col solo schermo la dispersione (±) è
+   molto più grande che col click, o se l'app segnala che la guida è stata persa.
+6. **Anticipo della palla, 40 ms** (`SCREEN_LEAD` in `app.js`): stima per schermo più microfono. *Falsificata se*
+   «di solito N ms prima/dopo» resta lontano da zero in più prove: si corregge la costante di altrettanto.
 
 Prova in dieci minuti, a casa: (a) AirPods collegate, avvia, leggi il nome del microfono in alto;
 (b) Impostazioni, «Misura il ritardo»; (c) suona a tempo e tocca il numero: il click deve cadere sui colpi;

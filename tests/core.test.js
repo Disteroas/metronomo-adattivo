@@ -355,6 +355,43 @@ test('guida: i click partono in fase coi colpi', () => {
   clicks.forEach((c, i) => assert.ok(Math.abs(c - hits[20 + i]) < 0.001));
 });
 
+test('palla: fase zero su ogni passo, anche al cambio di tempo e prima del primo passo', () => {
+  const tracker = new TempoTracker();
+  march({ beats: 12, bpmAt: steady(110), jitter: 0 }).forEach((t) => tracker.hit(t));
+  const guide = new Guide({ tracker, goal: 120, step: 5, every: 4, after: 8 });
+  guide.followed = () => true;
+  const start = guide.next;
+  assert.ok(Math.abs(guide.phase(start - 30 / guide.bpm) - 0.5) < 1e-6); // già in volo prima del primo passo
+  let now = start;
+  for (let n = 0; n < 12; n++) {
+    guide.advance(now + 0.25);
+    const next = [...guide.beats, guide.next].find((b) => b > now + 1e-9);
+    assert.ok(guide.phase(now + 1e-6) < 0.001);
+    assert.ok(Math.abs(guide.phase((now + next) / 2) - 0.5) < 1e-6);
+    assert.ok(guide.phase(next - 1e-4) > 0.999);
+    now = next;
+  }
+  assert.equal(guide.bpm, 120);
+});
+
+test('precisione: scarto e dispersione noti vengono ritrovati', () => {
+  const random = rng(4);
+  const tracker = new TempoTracker();
+  march({ beats: 12, bpmAt: steady(120), jitter: 0 }).forEach((t) => tracker.hit(t));
+  const guide = new Guide({ tracker, goal: 120, step: 2, every: 16, after: 8 });
+  assert.equal(guide.summary(), null);
+  for (let i = 0; i < 200; i++) {
+    const beat = guide.next;
+    guide.advance(beat);
+    guide.hit(beat + 0.03 + 0.02 * gauss(random));
+  }
+  const { hits, offset, spread, realigned } = guide.summary();
+  assert.equal(hits, 200);
+  assert.ok(Math.abs(offset - 0.03) < 0.005);
+  assert.ok(Math.abs(spread - 0.0135) < 0.004); // metà dei colpi: 0,67 volte la deviazione standard
+  assert.equal(realigned, 0);
+});
+
 // ---------- ritardo cuffie ----------
 
 test('ritardo: misurato da 0 a 400 ms, rifiutato se i colpi sono a caso', () => {

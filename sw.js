@@ -1,7 +1,7 @@
 // L'app deve partire anche senza rete, in mezzo a una sfilata.
 // A ogni pubblicazione che cambia un file va alzata la versione.
 const PREFIX = 'metronomo-adattivo-';
-const CACHE = PREFIX + '2';
+const CACHE = PREFIX + '3';
 const FILES = [
   './',
   'style.css',

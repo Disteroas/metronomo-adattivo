@@ -7,6 +7,8 @@ const FOLLOW_HITS = 0.4;    // basta un colpo ogni due passi, con qualche mancan
 const LOST_PHASE = 0.18;    // oltre questo scarto il colpo è fuori dal click
 const LOST_HITS = 4;        // quattro di fila: la banda va altrove, la guida la raggiunge
 
+const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
 export class Guide {
   // tracker: TempoTracker agganciato; after: primo istante in cui può cadere un click.
   constructor({ tracker, goal, step, every, after }) {
@@ -14,6 +16,8 @@ export class Guide {
     this.goal = goal;
     this.step = step;
     this.every = every;
+    this.log = [];      // scarti di tutti i colpi, in secondi: positivo = dopo il passo
+    this.realigned = 0;
     this.align(after);
   }
 
@@ -43,6 +47,28 @@ export class Guide {
     return added;
   }
 
+  // Posizione dentro il passo all'istante t: 0 = sul passo, 0,5 = a metà strada, poi verso 1.
+  phase(t) {
+    const grid = [...this.beats, this.next];
+    let i = grid.length - 1;
+    while (i > 0 && grid[i] > t) i--;
+    const period = i + 1 < grid.length && grid[i] <= t ? grid[i + 1] - grid[i] : 60 / this.bpm;
+    const steps = (t - grid[i]) / period;
+    return steps - Math.floor(steps);
+  }
+
+  // Quanto bene è stata seguita: scarto tipico e quanto ne distano metà dei colpi. null se i colpi sono pochi.
+  summary() {
+    if (this.log.length < 16) return null;
+    const offset = median(this.log);
+    return {
+      hits: this.log.length,
+      offset,
+      spread: median(this.log.map((e) => Math.abs(e - offset))),
+      realigned: this.realigned,
+    };
+  }
+
   followed() {
     if (!this.tracker.locked || this.errors.length < this.every * FOLLOW_HITS) return false;
     const mean = this.errors.reduce((s, e) => s + Math.abs(e), 0) / this.errors.length;
@@ -64,8 +90,11 @@ export class Guide {
     error /= period;
     if (Math.abs(error) > 0.5) return false; // prima del primo click
     this.errors.push(error);
+    this.log.push(error * period);
     this.lost = Math.abs(error) > LOST_PHASE ? this.lost + 1 : 0;
-    return this.lost >= LOST_HITS;
+    if (this.lost < LOST_HITS) return false;
+    this.realigned++;
+    return true;
   }
 }
 
@@ -80,8 +109,7 @@ export function measureDelay(clicks, hits, period) {
     offsets.push(offset);
   }
   if (offsets.length < clicks.length / 2) return null;
-  const mid = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
-  const delay = mid(offsets);
-  const spread = mid(offsets.map((o) => Math.abs(o - delay)));
+  const delay = median(offsets);
+  const spread = median(offsets.map((o) => Math.abs(o - delay)));
   return spread > 0.04 ? null : Math.max(0, delay);
 }
